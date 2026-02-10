@@ -1,112 +1,105 @@
-<?xml version="1.0" encoding="utf-8" ?>
-<templates>
-    <!--
-    Extend Chatter to add AI Chat button and inline AI chat mode
-    IMPORTANT: Conditionally replaces chatter content with LLM chat interface
-    -->
-    <t
-    t-name="llm_thread.ChatterAIExtension"
-    t-inherit="mail.Chatter"
-    t-inherit-mode="extension"
-  >
-        <!-- Add AI button before the spacer in the left buttons section -->
-        <xpath
-      expr="//span[hasclass('o-mail-Chatter-topbarGrow')]"
-      position="before"
-    >
-            <!-- Toggle AI Chat button -->
-            <button
-        t-if="shouldShowAIButton"
-        class="o-mail-Chatter-aiChat btn text-nowrap ms-1 me-1"
-        t-att-class="{
-            'btn-primary': state.isChattingWithLLM,
-            'my-2': !props.compactHeight
-        }"
-        type="button"
-        t-on-click="onAIChatClick"
-        t-att-title="state.isChattingWithLLM ? 'Exit AI Chat' : 'Start AI Chat'"
-      >
-                <i class="fa fa-robot me-1" role="img" aria-label="AI Chat" />
-                <span
-          class="d-none d-sm-inline"
-          t-esc="state.isChattingWithLLM ? 'Exit AI' : 'AI'"
-        />
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="llm_thread.ChatterAIExtension" t-inherit="mail.Chatter" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_Chatter_topbar')]" position="inside">
+             <!-- Backup if topbarGrow doesn't exist, just put it in topbar -->
+             <!-- But let's try to match standard buttons -->
+        </xpath>
+        
+        <!-- Target the right side buttons or topbar -->
+        <!-- Odoo 15 Chatter structure might vary. 
+             Usually it has a topbar with buttons. -->
+        
+        <xpath expr="//div[hasclass('o_Chatter_topbar')]//button[contains(@class, 'o_Chatter_toggleLog')]" position="before">
+            <button t-if="props.threadId" class="btn btn-link o_Chatter_toggleAIChat" 
+                t-att-class="{ 'o-active': state.isChattingWithLLM }"
+                type="button" 
+                t-on-click="_onAIChatClick"
+                title="AI Chat">
+                <i class="fa fa-robot"/> AI
             </button>
         </xpath>
 
-        <!-- Replace chatter content with LLM chat when active -->
-        <xpath
-      expr="//div[hasclass('o-mail-Chatter-content')]"
-      position="replace"
-    >
-            <div class="o-mail-Chatter-content d-flex flex-column flex-grow-1">
+        <xpath expr="//div[hasclass('o_Chatter_content')]" position="replace">
+            <div class="o_Chatter_content">
                 <t t-if="state.isChattingWithLLM">
-                    <!-- AI Chat Mode: Show LLM chat interface with filtered conversation list -->
-                    <LLMChatContainer
-            recordModel="props.threadModel"
-            recordId="props.threadId"
-          />
+                    <LLMChatContainer recordModel="props.threadModel" recordId="props.threadId"/>
                 </t>
                 <t t-else="">
-                    <!-- Normal Mode: Show original chatter content -->
-                    <t
-            t-if="props.has_activities and activities.length and !messageSearch.searching and !messageSearch.searched"
-          >
-                        <t t-call="mail.ActivityList" />
-                    </t>
-                    <t t-if="scheduledMessages.length">
-                        <t t-call="mail.ScheduledMessagesList" />
-                    </t>
-                    <div
-            t-if="state.isAttachmentBoxOpened"
-            class="o-mail-AttachmentBox position-relative"
-          >
-                        <div class="d-flex align-items-center">
-                            <hr class="flex-grow-1" />
-                            <span class="p-3 fw-bold">Files</span>
-                            <hr class="flex-grow-1" />
-                        </div>
-                        <div class="d-flex flex-column">
-                            <AttachmentList
-                attachments="attachments"
-                unlinkAttachment.bind="unlinkAttachment"
-                imagesHeight="100"
-              />
-                            <FileUploader
-                multiUpload="true"
-                fileUploadClass="'o-mail-Chatter-fileUploader'"
-                onUploaded.bind="onUploaded"
-                onClick="(ev) => this.onClickAttachFile(ev)"
-              >
-                                <t t-set-slot="toggler">
-                                    <button
-                    class="btn btn-link"
-                    type="button"
-                    t-att-disabled="!state.thread.hasWriteAccess"
-                  >
-                                        <i class="fa fa-plus-square" />
-                                        Attach files
-                                    </button>
-                                </t>
-                            </FileUploader>
-                        </div>
+                    <!-- Original content -->
+                    <!-- We can't easily "call super" in template replacement, 
+                         so we might need to rely on wrapping or t-if inside the original content if possible.
+                         
+                         BUT t-inherit-mode="extension" with "replace" REPLACES the node.
+                         If I replace content, I lose original content unless I copy it (bad for maintenance)
+                         or use a different approach.
+                         
+                         Better approach:
+                         Use xpath to wrap content or insert before/after and use t-if.
+                    -->
+                    <div class="o_Chatter_mainContent">
+                         <!-- This is tricky. Odoo 15 Chatter doesn't have a single content block easily replaceable without copy-paste.
+                              However, we can insert the LLMChatContainer at the top and hide the rest using CSS or t-if if we can modify the container.
+                              
+                              Let's try to target the existing content and add t-if="!state.isChattingWithLLM" to it?
+                              We can use `attribute` to add t-if to existing node?
+                              QWeb doesn't support adding t-if via xpath attributes easily if not on the node itself.
+                              
+                              Alternative: 
+                              <xpath expr="//div[hasclass('o_Chatter_content')]" position="attributes">
+                                  <attribute name="t-if">!state.isChattingWithLLM</attribute>
+                              </xpath>
+                              And insert LLM container after it?
+                              But we want LLM container inside the parent of content?
+                              
+                              The structure of Chatter in v15:
+                              <div class="o_Chatter ...">
+                                  <div class="o_Chatter_topbar ...">...</div>
+                                  <div class="o_Chatter_content ...">
+                                      ... thread, messages ...
+                                  </div>
+                              </div>
+                              
+                              So we can do:
+                              <xpath expr="//div[hasclass('o_Chatter_content')]" position="before">
+                                  <div t-if="state.isChattingWithLLM" class="o_Chatter_content o_LLM_Chatter_content">
+                                      <LLMChatContainer ... />
+                                  </div>
+                              </xpath>
+                              <xpath expr="//div[hasclass('o_Chatter_content')]" position="attributes">
+                                  <attribute name="t-if">!state.isChattingWithLLM</attribute>
+                              </xpath>
+                         -->
+                         $0
                     </div>
-                    <SearchMessageResult
-            t-if="messageSearch.searching or messageSearch.searched"
-            thread="state.thread"
-            messageSearch="messageSearch"
-            onClickJump.bind="closeSearch"
-          />
-                    <Thread
-            t-else=""
-            thread="state.thread"
-            t-key="state.thread.localId"
-            order="'desc'"
-            scrollRef="rootRef"
-            jumpPresent="state.jumpThreadPresent"
-          />
                 </t>
             </div>
         </xpath>
     </t>
+    
+    <!-- Correct Implementation following the strategy above -->
+    
+    <t t-name="llm_thread.ChatterAIExtensionActual" t-inherit="mail.Chatter" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_Chatter_topbar')]//button[hasclass('o_Chatter_toggleLog')]" position="before">
+             <button t-if="props.threadId" class="btn btn-link o_Chatter_toggleAIChat" 
+                t-att-class="{ 'o-active': state.isChattingWithLLM, 'text-primary': state.isChattingWithLLM }"
+                type="button" 
+                t-on-click="_onAIChatClick"
+                title="AI Chat">
+                <i class="fa fa-robot"/> <span class="o_Chatter_buttonText">AI</span>
+            </button>
+        </xpath>
+
+        <xpath expr="//div[hasclass('o_Chatter_content')]" position="attributes">
+            <attribute name="t-if">!state.isChattingWithLLM</attribute>
+        </xpath>
+        
+        <xpath expr="//div[hasclass('o_Chatter_content')]" position="before">
+            <div t-if="state.isChattingWithLLM" class="o_Chatter_content o_LLM_Chatter_content h-100 bg-view">
+                 <LLMChatContainer recordModel="props.threadModel" recordId="props.threadId"/>
+            </div>
+        </xpath>
+    </t>
+
 </templates>

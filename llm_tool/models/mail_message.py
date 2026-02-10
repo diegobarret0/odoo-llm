@@ -69,12 +69,13 @@ class MailMessage(models.Model):
             )
         else:
             # If called on a message record, use its model and res_id
+            subtype_id = self.env["ir.model.data"]._xmlid_to_res_id("llm.mt_tool")
             return self.env["mail.message"].create(
                 {
                     "model": self.model,
                     "res_id": self.res_id,
                     "body_json": tool_data,
-                    "subtype_xmlid": "llm.mt_tool",
+                    "subtype_id": subtype_id,
                     "author_id": False,
                     "body": f"Executing {tool_name}",
                 }
@@ -134,7 +135,7 @@ class MailMessage(models.Model):
 
         # Execute tool and update message
         try:
-            with self.env.cr.savepoint():
+            with self.env.cr.savepoint():  # type: ignore
                 result = self._execute_tool_with_context(name, args, thread_model)
                 if result is None:
                     raise UserError(f"No result returned from tool '{name}'")
@@ -245,7 +246,7 @@ class MailMessage(models.Model):
         if not hasattr(thread_model, "tool_ids"):
             raise UserError(f"Thread model {thread_model._name} does not support tools")
 
-        tool = thread_model.tool_ids.filtered(lambda t: t.name == tool_name)[:1]
+        tool = thread_model.tool_ids.filtered(lambda t: t.name == tool_name)[:1]  # type: ignore
         if not tool:
             raise UserError(f"Tool '{tool_name}' not found in thread")
 
@@ -284,12 +285,13 @@ class MailMessage(models.Model):
                 body_json=tool_data, llm_role="tool", author_id=False
             )
         else:
+            subtype_id = self.env["ir.model.data"]._xmlid_to_res_id("llm.mt_tool")
             return self.env["mail.message"].create(
                 {
                     "model": self.model,
                     "res_id": self.res_id,
                     "body_json": tool_data,
-                    "subtype_xmlid": "llm.mt_tool",
+                    "subtype_id": subtype_id,
                     "author_id": False,
                 }
             )

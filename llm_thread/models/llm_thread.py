@@ -16,83 +16,46 @@ _logger = logging.getLogger(__name__)
 class RelatedRecordProxy:
     """
     A proxy object that provides clean access to related record fields in Jinja templates.
-    Usage in templates: {{ related_record.get_field('field_name', 'default_value') }}
-    When called directly, returns JSON with model name, id, and display name.
     """
 
     def __init__(self, record):
         self._record = record
 
     def get_field(self, field_name, default=""):
-        """
-        Get a field value from the related record.
-
-        Args:
-            field_name (str): The field name to access
-            default: Default value if field doesn't exist or is empty
-
-        Returns:
-            The field value, or default if not available
-        """
         if not self._record:
             return default
-
         try:
             if hasattr(self._record, field_name):
                 value = getattr(self._record, field_name)
-
-                # Handle different field types
                 if value is None:
                     return default
                 if isinstance(value, bool):
-                    return value  # Keep as boolean for Jinja
-                if hasattr(value, "name"):  # Many2one field
+                    return value
+                if hasattr(value, "name"):
                     return value.name
-                if hasattr(value, "mapped"):  # Many2many/One2many field
+                if hasattr(value, "mapped"):
                     return value.mapped("name")
                 return value
-            _logger.debug(
-                "Field '%s' not found on record %s",
-                field_name,
-                self._record,
-            )
             return default
-
-        except Exception as e:
-            _logger.error(
-                "Error getting field '%s' from record: %s",
-                field_name,
-                e,
-            )
+        except Exception:
             return default
 
     def __getattr__(self, name):
-        """Allow direct attribute access as fallback"""
         return self.get_field(name)
 
     def __bool__(self):
-        """Return True if we have a record"""
         return bool(self._record)
 
     def __str__(self):
-        """When called by itself, return JSON of model name, id, and display name"""
         if not self._record:
             return json.dumps({"model": None, "id": None, "display_name": None})
-
-        return json.dumps(
-            {
-                "model": self._record._name,
-                "id": self._record.id,
-                "display_name": getattr(
-                    self._record,
-                    "display_name",
-                    str(self._record),
-                ),
-            },
-        )
+        return json.dumps({
+            "model": self._record._name,
+            "id": self._record.id,
+            "display_name": getattr(self._record, "display_name", str(self._record)),
+        })
 
     def __repr__(self):
-        """Same as __str__ for consistency"""
         return self.__str__()
 
 
@@ -302,16 +265,7 @@ class LLMThread(models.Model):
         placeholder_text="…",
         **kwargs,
     ):
-        """Create and update a message from a streaming response.
-
-        Args:
-            stream: Generator yielding chunks of response data
-            llm_role (str): The LLM role ('user', 'assistant', 'tool', 'system')
-            placeholder_text (str): Text to show while streaming
-
-        Returns:
-            message: The created/updated message record
-        """
+        """Create and update a message from a streaming response."""
         message = None
         accumulated_content = ""
 
@@ -324,13 +278,13 @@ class LLMThread(models.Model):
                     author_id=False,
                     **kwargs,
                 )
-                yield {"type": "message_create", "message": message.to_store_format()}
+                yield {"type": "message_create", "message": message.message_format()[0]}
 
             # Handle content streaming
-            if chunk.get("content"):
+            if chunk.get("content") and message:
                 accumulated_content += chunk["content"]
                 message.write({"body": self._process_llm_body(accumulated_content)})
-                yield {"type": "message_chunk", "message": message.to_store_format()}
+                yield {"type": "message_chunk", "message": message.message_format()[0]}
 
             # Handle errors
             if chunk.get("error"):
@@ -340,7 +294,7 @@ class LLMThread(models.Model):
         # Final update for assistant message
         if message and accumulated_content:
             message.write({"body": self._process_llm_body(accumulated_content)})
-            yield {"type": "message_update", "message": message.to_store_format()}
+            yield {"type": "message_update", "message": message.message_format()[0]}
 
         return message
 
@@ -371,7 +325,7 @@ class LLMThread(models.Model):
                 last_message = self.message_post(**post_kwargs)
                 yield {
                     "type": "message_create",
-                    "message": last_message.to_store_format(),
+                    "message": last_message.message_format()[0],
                 }
 
                 # Check for unsupported attachments in the new message
@@ -478,10 +432,11 @@ class LLMThread(models.Model):
             author_id=False,
             is_error=True,
         )
-        yield {
+        event = {
             "type": "message_create",
-            "message": error_message.to_store_format(),
+            "message": error_message.message_format()[0],
         }
+        yield event
         return error_message
 
     def _post_error_message(self, error, title=None):
@@ -514,7 +469,7 @@ class LLMThread(models.Model):
 
         event = {
             "type": "message_create",
-            "message": error_message.to_store_format(),
+            "message": error_message.message_format()[0],
         }
         return error_message, event
 
@@ -642,53 +597,15 @@ class LLMThread(models.Model):
     # ============================================================================
 
     # ============================================================================
-    # STORE INTEGRATION - For mail.store compatibility
+    # STORE INTEGRATION - Odoo v15 uses message_format, not store
     # ============================================================================
-
-    def _thread_to_store(self, store, **kwargs):
-        """Extend base _thread_to_store to include LLM-specific fields."""
-        super()._thread_to_store(store, **kwargs)
-
-        # Add LLM-specific thread data
-        for thread in self:
-            # Build the data dict with only the fields we need
-            thread_data = {
-                "id": thread.id,
-                "model": "llm.thread",
-                "name": thread.name,  # Essential for UI display
-                "write_date": thread.write_date,  # For sorting in thread list
-                "channel_type": "llm_chat",  # Custom type for LLM threads
-            }
-
-            # Related record fields (for linking threads to Odoo records)
-            # Use res_model to avoid conflict with "model": "llm.thread"
-            if thread.model:
-                thread_data["res_model"] = thread.model
-            if thread.res_id:
-                thread_data["res_id"] = thread.res_id
-
-            # Add LLM-specific fields using proper Store.one/Store.many format
-            if thread.provider_id:
-                thread_data["provider_id"] = {
-                    "id": thread.provider_id.id,
-                    "name": thread.provider_id.name,
-                    "model": "llm.provider",
-                }
-
-            if thread.model_id:
-                thread_data["model_id"] = {
-                    "id": thread.model_id.id,
-                    "name": thread.model_id.name,
-                    "model": "llm.model",
-                }
-
-            if thread.tool_ids:
-                thread_data["tool_ids"] = [
-                    {"id": tool.id, "name": tool.name, "model": "llm.tool"}
-                    for tool in thread.tool_ids
-                ]
-
-            store.add("mail.thread", thread_data)
+    
+    def _message_post_after_hook(self, message, msg_vals):
+        """Hook to handle post-message creation logic."""
+        super()._message_post_after_hook(message, msg_vals)
+        # In v15, we might need to manually trigger bus notifications if not handled by mail.thread
+        # but mail.thread usually handles it.
+        pass
 
     @api.ondelete(at_uninstall=False)
     def _unlink_llm_thread(self):

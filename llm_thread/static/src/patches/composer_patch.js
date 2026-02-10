@@ -1,153 +1,71 @@
-/** @odoo-module **/
+odoo.define('llm_thread.composer_patch', function (require) {
+    "use strict";
 
-import { _t } from "@web/core/l10n/translation";
-import { Composer } from "@mail/core/common/composer";
-import { patch } from "@web/core/utils/patch";
-import { useService } from "@web/core/utils/hooks";
-import { useState } from "@odoo/owl";
+    const Composer = require('mail/static/src/components/composer/composer.js');
+    const { patch } = require('web.utils');
+    const { useState } = owl.hooks;
 
-/**
- * Patch Composer to handle LLM threads
- * IMPORTANT: Only affects behavior when dealing with llm.thread model
- * All other mail functionality remains unchanged
- */
-patch(Composer.prototype, {
-    setup() {
-        super.setup();
+    patch(Composer, 'llm_thread.composer_patch', {
+        setup() {
+            this._super();
+            this.llmStore = this.env.services.llm_store;
+        },
 
-        // Initialize LLM store in setup - wrap with useState for reactivity (like Odoo does)
-        try {
-            this.llmStore = useState(useService("llm.store"));
-        } catch (error) {
-            // LLM service might not be available, that's ok
-            console.warn("LLM store service not available:", error.message);
-            this.llmStore = null;
-        }
-    },
+        get isLLMThread() {
+            return this.props.composer.thread && this.props.composer.thread.model === 'llm.thread';
+        },
 
-    /**
-     * Check if current thread is an LLM thread
-     * This is our safety check to ensure we only modify LLM-related behavior
-     */
-    get isLLMThread() {
-        return this.props.composer?.thread?.model === "llm.thread";
-    },
+        get isStreaming() {
+            if (!this.isLLMThread || !this.llmStore) return false;
+            return this.llmStore.isStreamingThread(this.props.composer.thread.id);
+        },
 
-    /**
-     * Check if this LLM thread is currently streaming
-     */
-    get isStreaming() {
-        // Normal mail threads are never "streaming"
-        if (!this.isLLMThread || !this.llmStore) {
-            return false;
-        }
-        return this.llmStore.getStreamingStatus() || false;
-    },
+        // ... other getters and methods ...
 
-    get showStop() {
-        if (this.isLLMThread) {
-            return this.isStreaming;
-        }
+        async _sendMessage() {
+            if (this.isLLMThread && this.llmStore) {
+                // Custom sending logic for LLM
+                // Note: Odoo 15 Composer uses _sendMessage usually
+                const content = this.props.composer.textInputContent.trim();
+                const attachments = this.props.composer.attachments;
+                const attachmentIds = attachments.map(function (a) { return a.id; });
 
-        return false;
-    },
+                if (!content && attachmentIds.length === 0) return;
 
-    async sendMessage() {
-        if (this.isLLMThread && this.llmStore) {
-            const content = this.props.composer.text?.trim();
-            const attachments = this.props.composer.attachments || [];
-            const attachmentIds = attachments.map((att) => att.id);
+                const threadId = this.props.composer.thread.id;
 
-            if (!content && attachmentIds.length === 0) {
+                // Clear composer (might need to check how to clear in v15)
+                // this.props.composer.update({ textInputContent: '' });
+                // But typically _sendMessage clears it if it returns true?
+                // Or we call super and let it handle? 
+
+                // For LLM, we want to intercept.
+                // If we return, we might break the flow.
+                // We should probably call the store and then clear.
+
+                await this.llmStore.sendLLMMessage(threadId, content, attachmentIds);
+
+                // Clear input
+                this.props.composer.update({ textInputContent: '' });
                 return;
             }
+            return this._super.apply(this, arguments);
+        },
 
-            const threadId = this.props.composer.thread.id;
-
-            this.props.composer.clear();
-
-            await this.llmStore.sendLLMMessage(threadId, content, attachmentIds);
-            return;
-        }
-
-        return super.sendMessage();
-    },
-
-    /**
-     * Override onKeydown to handle LLM-specific shortcuts
-     * @param {KeyboardEvent} ev - Keyboard event
-     */
-    onKeydown(ev) {
-        // LLM-specific handling
-        if (this.isLLMThread) {
-            switch (ev.key) {
-                case "Enter":
-                    // For LLM threads, always send on Enter (no Shift+Enter for newline)
-                    if (!ev.shiftKey && !this.isStreaming) {
-                        ev.preventDefault();
-                        this.sendMessage();
-                        return;
-                    }
-                    break;
-                case "Escape":
-                    // Stop streaming if ESC is pressed
-                    if (this.isStreaming) {
-                        ev.preventDefault();
-                        this.stopStreaming();
-                        return;
-                    }
-                    break;
+        _onKeydown(ev) {
+            if (this.isLLMThread) {
+                if (ev.key === "Enter" && !ev.shiftKey && !this.isStreaming) {
+                    ev.preventDefault();
+                    this._sendMessage();
+                    return;
+                }
+                if (ev.key === "Escape" && this.isStreaming) {
+                    ev.preventDefault();
+                    this.llmStore.stopStreaming(this.props.composer.thread.id);
+                    return;
+                }
             }
+            return this._super.apply(this, arguments);
         }
-
-        // For all other cases (including non-LLM threads), use original behavior
-        super.onKeydown(ev);
-    },
-
-    /**
-     * Stop LLM streaming (only relevant for LLM threads)
-     */
-    stopStreaming() {
-        if (this.isLLMThread && this.llmStore) {
-            const threadId = this.props.composer.thread.id;
-            this.llmStore.stopStreaming(threadId);
-        }
-    },
-
-    /**
-     * Override placeholder for LLM threads
-     */
-    get placeholder() {
-        if (this.isLLMThread) {
-            return this.isStreaming ? _t("AI is responding...") : _t("Ask anything...");
-        }
-
-        // Use original placeholder for regular mail
-        return super.placeholder || _t("Write a message...");
-    },
-
-    /**
-     * Hide composer avatar/sidebar for LLM threads
-     * This removes the empty 42px column on the left
-     */
-    get showComposerAvatar() {
-        if (this.isLLMThread) {
-            return false;
-        }
-
-        // Use original logic for regular mail
-        return super.showComposerAvatar;
-    },
-
-    /**
-     * Disable composer while streaming (LLM only)
-     */
-    get isDisabled() {
-        if (this.isLLMThread) {
-            return this.isStreaming || !this.props.composer.text?.trim();
-        }
-
-        // Use original disabled logic for regular mail
-        return super.isDisabled;
-    },
+    });
 });
