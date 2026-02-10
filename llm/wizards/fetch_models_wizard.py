@@ -1,5 +1,6 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+from ..utils.json_field import JSONField
 
 
 class ModelLine(models.TransientModel):
@@ -31,7 +32,7 @@ class ModelLine(models.TransientModel):
         default="new",
     )
     selected = fields.Boolean(default=True)
-    details = fields.Json()
+    details = JSONField("Details")
     existing_model_id = fields.Many2one("llm.model")
 
     _sql_constraints = [

@@ -2,6 +2,7 @@ import base64
 import logging
 
 from odoo import _, api, fields, models, tools
+from ..utils.json_field import JSONField
 
 _logger = logging.getLogger(__name__)
 
@@ -147,10 +148,7 @@ class MailMessage(models.Model):
         help="Error messages are shown to users but excluded from LLM context",
     )
 
-    body_json = fields.Json(
-        string="JSON Body",
-        help="JSON data for tool messages and other structured content",
-    )
+    body_json = JSONField("JSON Body")
 
     @api.depends("subtype_id")
     def _compute_llm_role(self):
@@ -228,15 +226,14 @@ class MailMessage(models.Model):
         return {message: message.llm_role == role for message in self}
 
     def to_store_format(self):
-        """Convert message to store format compatible with Odoo 18.0. Used by frontend js components"""
+        """Convert message to format compatible with frontend components.
+        
+        Note: In Odoo 15, we use message_format() instead of Store API.
+        """
         self.ensure_one()
-        from odoo.addons.mail.tools.discuss import Store
-
-        store = Store()
-        self._to_store(store)
-        result = store.get_result()
-
-        return result["mail.message"][0]
+        # Use message_format which is available in Odoo 15
+        result = self.message_format()[0] if self.message_format() else {}
+        return result
 
     def _get_attachments_by_mimetype(self, mimetypes):
         """Get attachments filtered by mimetype.

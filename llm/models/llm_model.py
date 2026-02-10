@@ -1,5 +1,5 @@
 from odoo import api, fields, models
-
+from ..utils.json_field import JSONField
 
 class LLMModel(models.Model):
     _name = "llm.model"
@@ -25,8 +25,8 @@ class LLMModel(models.Model):
     active = fields.Boolean(default=True)
 
     # Model details
-    details = fields.Json()
-    model_info = fields.Json()
+    details = JSONField("Details")
+    model_info = JSONField("Model Info")
     parameters = fields.Text()
     template = fields.Text()
 
