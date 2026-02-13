@@ -43,27 +43,33 @@ class MailMessage(models.Model):
         # Call parent method with modified domain
         return super()._message_fetch(domain, search_term, before, after, around, limit)
 
-    def _extras_to_store(self, store, format_reply):
-        """Add LLM-specific fields to the message store."""
-        super()._extras_to_store(store, format_reply)
-
-        for message in self:
-            data = {}
-
+    def message_format(self):
+        """Override to add LLM-specific fields to the message dict."""
+        res = super().message_format()
+        
+        # Create a map of message IDs to message records for quick access
+        msg_map = {msg.id: msg for msg in self}
+        
+        for val in res:
+            msg = msg_map.get(val.get('id'))
+            if not msg:
+                continue
+                
             # Add LLM-specific fields
-            if hasattr(message, "llm_role") and message.llm_role:
-                data["llm_role"] = message.llm_role
-                # Set is_note=True for LLM messages to get the right bubble style
-                data["is_note"] = True
+            if msg.llm_role:
+                val["llm_role"] = msg.llm_role
+                # Set is_note=True for LLM messages to get the right bubble style if needed
+                # In Odoo 15, is_note might affect rendering.
+                val["is_note"] = True
 
-            if hasattr(message, "user_vote"):
-                data["user_vote"] = message.user_vote
+            if hasattr(msg, "user_vote"):
+                val["user_vote"] = msg.user_vote
 
-            if hasattr(message, "body_json") and message.body_json:
-                data["body_json"] = message.body_json
-
-            if data:  # Only add to store if we have data
-                store.add(message, data)
+            # body_json is not a standard field, but we can pass it
+            if hasattr(msg, "body_json") and msg.body_json:
+                val["body_json"] = msg.body_json
+                
+        return res
 
     def set_user_vote(self, vote_value):
         """Sets the user vote on this message, performing validation checks."""

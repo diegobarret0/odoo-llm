@@ -1,7 +1,8 @@
 /** @odoo-module **/
 
 import { _t } from "@web/core/l10n/translation";
-import { Component, useState } from "@odoo/owl";
+const { Component, hooks } = owl;
+const { useState } = hooks;
 
 /**
  * Component to display LLM tool messages with expandable sections

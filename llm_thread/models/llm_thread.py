@@ -325,13 +325,13 @@ class LLMThread(models.Model):
                     author_id=False,
                     **kwargs,
                 )
-                yield {"type": "message_create", "message": message.to_store_format()}
+                yield {"type": "message_create", "message": message.message_format()[0]}
 
             # Handle content streaming
             if chunk.get("content"):
                 accumulated_content += chunk["content"]
                 message.write({"body": self._process_llm_body(accumulated_content)})
-                yield {"type": "message_chunk", "message": message.to_store_format()}
+                yield {"type": "message_chunk", "message": message.message_format()[0]}
 
             # Handle errors
             if chunk.get("error"):
@@ -341,7 +341,7 @@ class LLMThread(models.Model):
         # Final update for assistant message
         if message and accumulated_content:
             message.write({"body": self._process_llm_body(accumulated_content)})
-            yield {"type": "message_update", "message": message.to_store_format()}
+            yield {"type": "message_update", "message": message.message_format()[0]}
 
         return message
 
@@ -372,7 +372,7 @@ class LLMThread(models.Model):
                 last_message = self.message_post(**post_kwargs)
                 yield {
                     "type": "message_create",
-                    "message": last_message.to_store_format(),
+                    "message": last_message.message_format()[0],
                 }
 
                 # Check for unsupported attachments in the new message
@@ -481,7 +481,7 @@ class LLMThread(models.Model):
         )
         yield {
             "type": "message_create",
-            "message": error_message.to_store_format(),
+            "message": error_message.message_format()[0],
         }
         return error_message
 
@@ -515,7 +515,7 @@ class LLMThread(models.Model):
 
         event = {
             "type": "message_create",
-            "message": error_message.to_store_format(),
+            "message": error_message.message_format()[0],
         }
         return error_message, event
 
@@ -642,60 +642,17 @@ class LLMThread(models.Model):
     # ODOO HOOKS AND CLEANUP
     # ============================================================================
 
-    # ============================================================================
-    # STORE INTEGRATION - For mail.store compatibility
-    # ============================================================================
-
     def _thread_to_store(self, store, **kwargs):
-        """Extend base _thread_to_store to include LLM-specific fields."""
-        super()._thread_to_store(store, **kwargs)
-
-        # Add LLM-specific thread data
-        for thread in self:
-            # Build the data dict with only the fields we need
-            thread_data = {
-                "id": thread.id,
-                "model": "llm.thread",
-                "name": thread.name,  # Essential for UI display
-                "write_date": thread.write_date,  # For sorting in thread list
-                "channel_type": "llm_chat",  # Custom type for LLM threads
-            }
-
-            # Related record fields (for linking threads to Odoo records)
-            # Use res_model to avoid conflict with "model": "llm.thread"
-            if thread.model:
-                thread_data["res_model"] = thread.model
-            if thread.res_id:
-                thread_data["res_id"] = thread.res_id
-
-            # Add LLM-specific fields using proper Store.one/Store.many format
-            if thread.provider_id:
-                thread_data["provider_id"] = {
-                    "id": thread.provider_id.id,
-                    "name": thread.provider_id.name,
-                    "model": "llm.provider",
-                }
-
-            if thread.model_id:
-                thread_data["model_id"] = {
-                    "id": thread.model_id.id,
-                    "name": thread.model_id.name,
-                    "model": "llm.model",
-                }
-
-            if thread.tool_ids:
-                thread_data["tool_ids"] = [
-                    {"id": tool.id, "name": tool.name, "model": "llm.tool"}
-                    for tool in thread.tool_ids
-                ]
-
-            store.add("mail.thread", thread_data)
+        """Method removed as it's not compatible with Odoo 15."""
+        pass
 
     @api.ondelete(at_uninstall=False)
     def _unlink_llm_thread(self):
         unlink_ids = [record.id for record in self]
+        # Odoo 15 bus format
+        channel = (self._cr.dbname, 'res.partner', self.env.user.partner_id.id)
         self.env["bus.bus"]._sendone(
-            self.env.user.partner_id,
+            channel,
             "llm.thread/delete",
             {"ids": unlink_ids},
         )

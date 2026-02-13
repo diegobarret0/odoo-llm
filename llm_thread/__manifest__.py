@@ -16,23 +16,19 @@ Key Features:
 - Optimized Performance: Efficient role-based message handling for better performance
 
 Recent Updates:
-- Refactored to use stored llm_role field for maximum efficiency
-- Improved performance with direct field filtering and comparison
-- Better integration with LLM base module's stored role field
-- Enhanced database performance with proper indexing on llm_role field
+- Migrated to Odoo 15 (OWL 1)
+- Refactored components for Odoo 15 messaging architecture
+- Updated manifest for explicit asset declaration
 
 Getting Started:
-1. Install this module and the "LLM Integration Base" dependency
+1. Install this module
 2. Configure your AI provider API keys
-3. Fetch available models with one click
-4. Start chatting from anywhere in Odoo
-
-Use cases include customer support automation, data analysis, training assistance, custom AI workflows, and automated tool execution for your business.
+3. Start chatting
 
 Contact: support@apexive.com
     """,
     "category": "Productivity, Discuss",
-    "version": "18.0.1.4.5",
+    "version": "15.0.2.0.0",
     "depends": ["base", "mail", "web", "llm", "llm_tool"],
     "author": "Apexive Solutions LLC",
     "website": "https://github.com/apexive/odoo-llm",
@@ -45,40 +41,39 @@ Contact: support@apexive.com
     ],
     "assets": {
         "web.assets_backend": [
-            # Services - LLM store service for integration with mail.store
+            # Services
             "llm_thread/static/src/services/llm_store_service.js",
-            # Components - LLM Chat Container using existing mail components
+            
+            # Models
+            "llm_thread/static/src/models/llm_message.js",
+
+            # Components
             "llm_thread/static/src/components/llm_chat_container/llm_chat_container.js",
             "llm_thread/static/src/components/llm_chat_container/llm_chat_container.xml",
             "llm_thread/static/src/components/llm_chat_container/llm_chat_container.scss",
-            # Thread Header component with provider/model/tool selections
+            
             "llm_thread/static/src/components/llm_thread_header/llm_thread_header.js",
             "llm_thread/static/src/components/llm_thread_header/llm_thread_header.xml",
             "llm_thread/static/src/components/llm_thread_header/llm_thread_header.scss",
-            # Related Record component for linking threads to Odoo records
+            
             "llm_thread/static/src/components/llm_related_record/llm_related_record.js",
             "llm_thread/static/src/components/llm_related_record/llm_related_record.xml",
             "llm_thread/static/src/components/llm_related_record/llm_related_record.scss",
             "llm_thread/static/src/components/llm_related_record/llm_record_picker_dialog.js",
+
             "llm_thread/static/src/components/llm_related_record/llm_record_picker_dialog.xml",
-            # Tool Message component for displaying tool results
+            
             "llm_thread/static/src/components/llm_tool_message/llm_tool_message.js",
             "llm_thread/static/src/components/llm_tool_message/llm_tool_message.xml",
-            "llm_thread/static/src/components/llm_tool_message/llm_tool_message.scss",
-            # Patches - Safe extensions of mail components with conditional LLM logic
+            
+            # Patches
             "llm_thread/static/src/patches/composer_patch.js",
-            "llm_thread/static/src/patches/composer_patch.xml",
-            "llm_thread/static/src/patches/thread_patch.js",
-            "llm_thread/static/src/patches/thread_model_patch.js",
-            "llm_thread/static/src/patches/chatter_patch.js",
             "llm_thread/static/src/patches/message_patch.js",
-            "llm_thread/static/src/patches/message_patch.xml",
-            # Templates - Extensions of existing mail templates
-            "llm_thread/static/src/templates/chatter_ai_button.xml",
-            "llm_thread/static/src/templates/llm_chat_client_action.xml",
-            # Client Actions - Following Odoo 18.0 patterns
+            "llm_thread/static/src/patches/thread_view_patch.js",
+            
+            # Client Action
             "llm_thread/static/src/client_actions/llm_chat_client_action.js",
-            "llm_thread/static/src/client_actions/open_chatter_action.js",
+            "llm_thread/static/src/templates/llm_chat_client_action.xml",
         ],
     },
     "images": [

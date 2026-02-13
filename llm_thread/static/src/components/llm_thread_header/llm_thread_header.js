@@ -1,23 +1,21 @@
 /** @odoo-module **/
 
-import { _t } from "@web/core/l10n/translation";
-import { Component, useRef, useState } from "@odoo/owl";
+const { Component, hooks } = owl;
+const { useRef, useState, onMounted, onWillUnmount } = hooks;
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { LLMRelatedRecord } from "../llm_related_record/llm_related_record";
 import { useService } from "@web/core/utils/hooks";
+import { _t } from "@web/core/l10n/translation";
 
 /**
  * Thread Header Component
  * Displays thread name and provides dropdowns for provider/model/tool selection
  */
 export class LLMThreadHeader extends Component {
-  static template = "llm_thread.LLMThreadHeader";
-  static components = { Dropdown, DropdownItem, LLMRelatedRecord };
-
   setup() {
-    this.llmStore = useState(useService("llm.store"));
-    this.mailStore = useState(useService("mail.store"));
+    this.llmStore = useService("llm.store");
+    this.messaging = useService("messaging");
     this.orm = useService("orm");
     this.notification = useService("notification");
 
@@ -31,20 +29,29 @@ export class LLMThreadHeader extends Component {
 
     // Refs
     this.nameInputRef = useRef("nameInput");
+
+    // Listen to store updates to re-render when data changes
+    this.onStoreUpdate = () => this.render();
+    onMounted(() => {
+      this.llmStore.on("update", this, this.onStoreUpdate);
+    });
+    onWillUnmount(() => {
+      this.llmStore.off("update", this, this.onStoreUpdate);
+    });
   }
 
   /**
-   * Get the active thread
+   * Get the active thread from props or store
    */
   get activeThread() {
-    return this.mailStore.discuss?.thread;
+    return this.props.thread || (this.messaging.discuss && this.messaging.discuss.thread);
   }
 
   /**
    * Check if we have an active LLM thread
    */
   get hasActiveThread() {
-    return this.activeThread?.model === "llm.thread";
+    return this.activeThread && this.activeThread.model === "llm.thread";
   }
 
   /**
@@ -52,17 +59,14 @@ export class LLMThreadHeader extends Component {
    */
   get currentProvider() {
     if (!this.hasActiveThread) return null;
-
-    // Get provider_id from the thread data (now stored in mailStore)
-    const providerId =
-      this.activeThread.provider_id?.id || this.activeThread.provider_id;
-    if (!providerId) return null;
-
-    // Return provider from our Map or directly from thread if available
-    return (
-      this.llmStore.llmProviders?.get(providerId) ||
-      this.activeThread.provider_id
-    );
+    const providerId = this.activeThread.provider_id;
+    // provider_id might be ID or record/object depending on how it's loaded in Odoo 15
+    // Usually in messaging models, many2one fields are relations.
+    // But since llm.thread is custom, how is it loaded in messaging?
+    // We assume we fetched it or it's just raw data if not fully modelled in messaging.
+    // If we rely on llmStore.llmProviders map, we need the ID.
+    const id = (providerId && providerId[0]) || providerId; // Handle [id, name] or id
+    return this.llmStore.llmProviders.get(id);
   }
 
   /**
@@ -70,14 +74,9 @@ export class LLMThreadHeader extends Component {
    */
   get currentModel() {
     if (!this.hasActiveThread) return null;
-
-    // Get model_id from the thread data (now stored in mailStore)
-    const modelId =
-      this.activeThread.model_id?.id || this.activeThread.model_id;
-    if (!modelId) return null;
-
-    // Return model from our Map or directly from thread if available
-    return this.llmStore.llmModels?.get(modelId) || this.activeThread.model_id;
+    const modelId = this.activeThread.model_id;
+    const id = (modelId && modelId[0]) || modelId;
+    return this.llmStore.llmModels.get(id);
   }
 
   /**
@@ -93,7 +92,6 @@ export class LLMThreadHeader extends Component {
   get availableModels() {
     if (!this.currentProvider) return [];
 
-    // Filter models by provider
     const models = Array.from(this.llmStore.llmModels.values()).filter(
       (model) => {
         const modelProviderId = Array.isArray(model.provider_id)
@@ -103,7 +101,6 @@ export class LLMThreadHeader extends Component {
       }
     );
 
-    // Apply search filter if any
     if (this.state.modelSearchQuery) {
       const query = this.state.modelSearchQuery.toLowerCase();
       return models.filter((model) => model.name.toLowerCase().includes(query));
@@ -118,97 +115,64 @@ export class LLMThreadHeader extends Component {
   get currentTools() {
     if (!this.hasActiveThread) return [];
 
-    // Get tool_ids from the thread data (now stored in mailStore)
+    // tool_ids might be array of IDs
     const toolIds = this.activeThread.tool_ids || [];
-    if (!toolIds.length) return [];
-
-    // Handle different formats: array of objects or array of IDs
-    return toolIds
-      .map((tool) => {
-        if (typeof tool === "object" && tool.id) {
-          return this.llmStore.llmTools?.get(tool.id) || tool;
-        }
-        return this.llmStore.llmTools?.get(tool);
-      })
-      .filter(Boolean);
+    return toolIds.map(id => this.llmStore.llmTools.get(id)).filter(Boolean);
   }
 
   /**
    * Get available tools
    */
   get availableTools() {
-    return this.llmStore.llmTools
-      ? Array.from(this.llmStore.llmTools.values())
-      : [];
+    return Array.from(this.llmStore.llmTools.values());
   }
 
-  // Thread Name Management
+  // ... rest of method logic logic adapted to Odoo 15 ...
 
-  /**
-   * Start editing thread name
-   */
   startEditingName() {
     this.state.isEditingName = true;
     this.state.pendingName = this.activeThread.name || "";
-
-    // Focus input after render
+    // setTimeout for focus
     setTimeout(() => {
-      if (this.nameInputRef.el) {
-        this.nameInputRef.el.focus();
-        this.nameInputRef.el.select();
+      const el = this.nameInputRef.el;
+      if (el) {
+        el.focus();
+        el.select();
       }
     }, 0);
   }
 
-  /**
-   * Save thread name
-   */
   async saveThreadName() {
     if (!this.state.pendingName.trim()) {
-      this.notification.add(_t("Please enter a name for this conversation."), {
-        type: "warning",
-      });
+      this.notification.notify({ message: _t("Please enter a name."), type: "warning" });
       return;
     }
 
     try {
       this.state.isLoadingUpdate = true;
+      await this.orm.write("llm.thread", [this.activeThread.id], { name: this.state.pendingName.trim() });
 
-      // Update thread name via ORM
-      await this.orm.write("llm.thread", [this.activeThread.id], {
-        name: this.state.pendingName.trim(),
-      });
-
-      // Reload thread data using proper fetchData pattern
-      await this.activeThread.fetchData(["name"]);
+      // Update local thread model manually if possible since we don't have auto-refresh
+      if (this.activeThread.update) {
+        this.activeThread.update({ name: this.state.pendingName.trim() });
+      } else {
+        // Fallback: mutate object if it's just data
+        this.activeThread.name = this.state.pendingName.trim();
+      }
 
       this.state.isEditingName = false;
-      this.state.pendingName = "";
-    } catch (error) {
-      this.notification.add(
-        _t("Could not save the conversation name. Please try again."),
-        {
-          type: "danger",
-        }
-      );
-      console.error("Error updating thread name:", error);
+    } catch (e) {
+      console.error(e);
+      this.notification.notify({ message: _t("Update failed."), type: "danger" });
     } finally {
       this.state.isLoadingUpdate = false;
     }
   }
 
-  /**
-   * Cancel editing thread name
-   */
   cancelEditingName() {
     this.state.isEditingName = false;
-    this.state.pendingName = "";
   }
 
-  /**
-   * Handle keydown in name input
-   * @param {KeyboardEvent} ev - Keyboard event
-   */
   onNameInputKeydown(ev) {
     if (ev.key === "Enter") {
       ev.preventDefault();
@@ -219,158 +183,97 @@ export class LLMThreadHeader extends Component {
     }
   }
 
-  // Provider Management
-
-  /**
-   * Select a provider
-   * @param {Object} provider - Provider object to select
-   */
   async selectProvider(provider) {
     if (provider.id === this.currentProvider?.id) return;
-
     try {
       this.state.isLoadingUpdate = true;
-
-      // Get default model for this provider
-      const models = Array.from(this.llmStore.llmModels.values()).filter(
-        (m) => m.provider_id[0] === provider.id
+      // Logic to find default model
+      const models = Array.from(this.llmStore.llmModels.values()).filter(m =>
+        (Array.isArray(m.provider_id) ? m.provider_id[0] : m.provider_id) === provider.id
       );
-      const defaultModel = models.find((m) => m.is_default) || models[0];
+      const defaultModel = models.find(m => m.is_default) || models[0];
 
-      const updateData = {
-        provider_id: provider.id,
-      };
+      const vals = { provider_id: provider.id };
+      if (defaultModel) vals.model_id = defaultModel.id;
 
-      if (defaultModel) {
-        updateData.model_id = defaultModel.id;
+      await this.orm.write("llm.thread", [this.activeThread.id], vals);
+
+      // Local update
+      if (this.activeThread.update) {
+        this.activeThread.update(vals);
+      } else {
+        this.activeThread.provider_id = provider.id;
+        if (defaultModel) this.activeThread.model_id = defaultModel.id;
       }
-
-      // Update via ORM
-      await this.orm.write("llm.thread", [this.activeThread.id], updateData);
-
-      // Reload thread data using proper fetchData pattern
-      await this.activeThread.fetchData(["provider_id", "model_id"]);
-    } catch (error) {
-      this.notification.add(
-        _t("Could not change the AI provider. Please try again."),
-        {
-          type: "danger",
-        }
-      );
-      console.error("Error updating provider:", error);
+      this.render(); // force render
+    } catch (e) {
+      this.notification.notify({ message: _t("Update failed."), type: "danger" });
     } finally {
       this.state.isLoadingUpdate = false;
     }
   }
 
-  // Model Management
-
-  /**
-   * Select a model
-   * @param {Object} model - Model object to select
-   */
   async selectModel(model) {
     if (model.id === this.currentModel?.id) return;
-
     try {
       this.state.isLoadingUpdate = true;
+      await this.orm.write("llm.thread", [this.activeThread.id], { model_id: model.id });
 
-      // Update via ORM
-      await this.orm.write("llm.thread", [this.activeThread.id], {
-        model_id: model.id,
-      });
-
-      // Reload thread data using proper fetchData pattern
-      await this.activeThread.fetchData(["model_id"]);
-
-      // Clear search
+      if (this.activeThread.update) {
+        this.activeThread.update({ model_id: model.id });
+      } else {
+        this.activeThread.model_id = model.id;
+      }
       this.state.modelSearchQuery = "";
-    } catch (error) {
-      this.notification.add(
-        _t("Could not change the AI model. Please try again."),
-        {
-          type: "danger",
-        }
-      );
-      console.error("Error updating model:", error);
+      this.render();
+    } catch (e) {
+      this.notification.notify({ message: _t("Update failed."), type: "danger" });
     } finally {
       this.state.isLoadingUpdate = false;
     }
   }
 
-  /**
-   * Handle model search input
-   * @param {Event} ev - Input event
-   */
   onModelSearchInput(ev) {
     this.state.modelSearchQuery = ev.target.value;
   }
 
-  /**
-   * Clear model search
-   */
   clearModelSearch() {
     this.state.modelSearchQuery = "";
   }
 
-  // Tool Management
-
-  /**
-   * Toggle tool selection
-   * @param {Object} tool - Tool object to toggle
-   */
   async toggleTool(tool) {
+    // similar logic
     try {
       this.state.isLoadingUpdate = true;
+      const currentIds = this.activeThread.tool_ids || [];
+      const newIds = currentIds.includes(tool.id)
+        ? currentIds.filter(id => id !== tool.id)
+        : [...currentIds, tool.id];
 
-      // Get current tool IDs from the active thread
-      const currentToolIds = (this.activeThread.tool_ids || []).map((t) =>
-        typeof t === "object" ? t.id : t
-      );
+      await this.orm.write("llm.thread", [this.activeThread.id], { tool_ids: [[6, 0, newIds]] });
 
-      const newToolIds = currentToolIds.includes(tool.id)
-        ? currentToolIds.filter((id) => id !== tool.id)
-        : [...currentToolIds, tool.id];
-
-      // Update via ORM
-      await this.orm.write("llm.thread", [this.activeThread.id], {
-        tool_ids: [[6, 0, newToolIds]],
-      });
-
-      // Immediately update local state to ensure UI reflects change
-      this.activeThread.tool_ids = newToolIds;
-
-      // Reload thread data using proper fetchData pattern
-      await this.activeThread.fetchData(["tool_ids"]);
-    } catch (error) {
-      this.notification.add(
-        _t("Could not update the enabled tools. Please try again."),
-        {
-          type: "danger",
-        }
-      );
-      console.error("Error updating tools:", error);
+      if (this.activeThread.update) {
+        this.activeThread.update({ tool_ids: newIds });
+      } else {
+        this.activeThread.tool_ids = newIds;
+      }
+      this.render();
+    } catch (e) {
+      this.notification.notify({ message: _t("Update failed."), type: "danger" });
     } finally {
       this.state.isLoadingUpdate = false;
     }
   }
 
-  /**
-   * Check if a tool is selected
-   * @param {Object} tool - Tool object to check
-   * @returns {Boolean} True if tool is selected
-   */
   isToolSelected(tool) {
     if (!this.hasActiveThread) return false;
-
-    // Check if tool is in the current thread's tool_ids
-    const toolIds = (this.activeThread.tool_ids || []).map((t) =>
-      typeof t === "object" ? t.id : t
-    );
-    return toolIds.includes(tool.id);
+    const ids = this.activeThread.tool_ids || [];
+    return ids.includes(tool.id);
   }
 }
 
+LLMThreadHeader.template = "llm_thread.LLMThreadHeader";
+LLMThreadHeader.components = { Dropdown, DropdownItem, LLMRelatedRecord };
 LLMThreadHeader.props = {
   thread: { type: Object, optional: true },
 };

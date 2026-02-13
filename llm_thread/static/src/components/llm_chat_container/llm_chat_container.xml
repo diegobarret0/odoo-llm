@@ -1,278 +1,111 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <templates xml:space="preserve">
-    <t t-name="llm_thread.LLMChatContainer">
-        <div class="o_LLMChatContainer h-100 d-flex flex-row overflow-hidden">
-            <!-- Mobile: Backdrop overlay -->
-            <t t-if="isSmall">
-                <div
-          class="o-llm-sidebar-backdrop"
-          t-att-class="{ 'o-visible': state.isMobileSidebarVisible }"
-          t-on-click="onBackdropClick"
-        />
-            </t>
+    <t t-name="llm_thread.LLMChatContainer" owl="1">
+        <div class="o-llm-chat-container d-flex h-100 w-100 overflow-hidden bg-white">
+            
+            <!-- Mobile Sidebar Overlay -->
+            <div t-if="isSmall and state.isMobileSidebarVisible" class="position-absolute w-100 h-100 bg-black-50" style="z-index: 99; opacity: 0.5;" t-on-click="toggleMobileSidebar" />
 
-            <!-- Mobile Sidebar: Slide-in from left (shown when isSmall = true) -->
-            <div
-        t-if="isSmall"
-        class="o-llm-sidebar d-flex flex-column border-end"
-        t-att-class="{
-                    'o-mobile': true,
-                    'o-visible': state.isMobileSidebarVisible
-                }"
-      >
+            <!-- Sidebar -->
+            <div class="d-flex flex-column border-right bg-light" t-att-class="{'position-absolute h-100 shadow-lg': isSmall, 'd-none': isSmall and !state.isMobileSidebarVisible}" style="width: 280px; z-index: 100; transition: transform 0.3s ease;">
+                
                 <!-- Sidebar Header -->
-                <div
-          class="o-llm-sidebar-header d-flex align-items-center justify-content-between border-bottom p-3"
-        >
-                    <h6 class="mb-0 text-muted">Conversations</h6>
-                    <button
-            class="btn btn-sm btn-primary"
-            t-on-click="createNewThread"
-            title="New Thread"
-          >
+                <div class="p-3 border-bottom d-flex align-items-center justify-content-between">
+                    <h5 class="mb-0 font-weight-bold text-primary">AI Chat</h5>
+                    <button class="btn btn-sm btn-primary rounded-circle" t-on-click="createNewThread" title="New Chat">
                         <i class="fa fa-plus" />
                     </button>
                 </div>
 
                 <!-- Thread List -->
                 <div class="flex-grow-1 overflow-auto">
-                    <!-- Empty State -->
-                    <div
-            t-if="filteredThreadList.length === 0"
-            class="p-3 text-center text-muted"
-          >
-                        <i class="fa fa-comments-o fa-2x mb-2" />
-                        <div>No conversations yet</div>
-                        <small>Start your first AI chat</small>
-                    </div>
-
-                    <!-- Thread Items -->
-                    <t
-            t-foreach="filteredThreadList"
-            t-as="thread"
-            t-key="thread.id"
-          >
-                        <div
-              class="o-llm-thread-item p-3 border-bottom cursor-pointer"
-              t-att-class="{ 'o-llm-thread-active': thread.id === activeThread?.id }"
-              t-on-click.stop.prevent="() => this.selectThread(thread.id)"
-              t-att-title="thread.name"
-            >
-                            <div
-                class="d-flex justify-content-between align-items-start"
-              >
-                                <div class="flex-grow-1 min-width-0">
-                                    <div
-                    class="text-truncate fw-medium"
-                    t-esc="thread.name"
-                  />
-                                    <div class="text-muted small mt-1">
-                                        <span
-                      t-if="thread.write_date"
-                      t-esc="formatDate(thread.write_date)"
-                    />
-                                    </div>
-                                </div>
-                                <div class="ms-2 flex-shrink-0">
-                                    <i
-                    t-if="isStreamingThread(thread.id)"
-                    class="fa fa-circle-o-notch fa-spin text-primary"
-                  />
-                                </div>
+                    <div class="list-group list-group-flush">
+                        <t t-if="llmStore.llmThreadList.length === 0">
+                            <div class="text-center p-4 text-muted">
+                                <i class="fa fa-comments-o fa-2x mb-2" />
+                                <p>No conversations yet.</p>
+                                <button class="btn btn-sm btn-outline-primary" t-on-click="createNewThread">
+                                    Start Chat
+                                </button>
                             </div>
-                        </div>
-                    </t>
-                </div>
-            </div>
-
-            <!-- Desktop Sidebar: Expand/collapse pattern (shown when isSmall = false) -->
-            <div
-        t-if="!isSmall"
-        class="o-llm-sidebar d-flex flex-column border-end"
-        t-att-style="state.isSidebarCollapsed ? 'width: 48px;' : 'width: 280px;'"
-      >
-                <!-- Sidebar Header - matches height of chat header -->
-                <div
-          class="o-llm-sidebar-header d-flex align-items-center border-bottom"
-          t-att-class="state.isSidebarCollapsed ? 'justify-content-center px-2 py-3' : 'justify-content-between p-3'"
-        >
-                    <!-- Expanded state: Header content + collapse button on right -->
-                    <t t-if="!state.isSidebarCollapsed">
-                        <div class="d-flex align-items-center gap-2">
-                            <h6 class="mb-0 text-muted">Conversations</h6>
-                            <button
-                class="btn btn-sm btn-primary"
-                t-on-click="createNewThread"
-                title="New Thread"
-              >
-                                <i class="fa fa-plus" />
-                            </button>
-                        </div>
-                        <!-- Collapse button (Odoo Apps style classes) -->
-                        <button
-              class="btn btn-secondary btn-sm px-2 py-1"
-              t-on-click="toggleSidebar"
-              title="Collapse sidebar"
-            >
-                            <i class="oi oi-panel-right" />
-                        </button>
-                    </t>
-
-                    <!-- Collapsed state: Centered expand button -->
-                    <t t-else="">
-                        <button
-              class="btn btn-secondary btn-sm px-2 py-1"
-              t-on-click="toggleSidebar"
-              title="Expand sidebar"
-            >
-                            <i
-                class="oi oi-panel-right"
-                style="transform: rotate(180deg);"
-              />
-                        </button>
-                    </t>
-                </div>
-
-                <!-- Thread List (only when expanded) -->
-                <div
-          t-if="!state.isSidebarCollapsed"
-          class="flex-grow-1 overflow-auto"
-        >
-                    <div
-            t-if="filteredThreadList.length === 0"
-            class="p-3 text-center text-muted"
-          >
-                        <i class="fa fa-comments-o fa-2x mb-2" />
-                        <div>No conversations yet</div>
-                        <small>Start your first AI chat</small>
-                    </div>
-
-                    <t
-            t-foreach="filteredThreadList"
-            t-as="thread"
-            t-key="thread.id"
-          >
-                        <div
-              class="o-llm-thread-item p-3 border-bottom cursor-pointer"
-              t-att-class="{ 'o-llm-thread-active': thread.id === activeThread?.id }"
-              t-on-click.stop.prevent="() => this.selectThread(thread.id)"
-              t-att-title="thread.name"
-            >
-                            <div
-                class="d-flex justify-content-between align-items-start"
-              >
-                                <div class="flex-grow-1 min-width-0">
-                                    <div
-                    class="text-truncate fw-medium"
-                    t-esc="thread.name"
-                  />
-                                    <div class="text-muted small mt-1">
-                                        <span
-                      t-if="thread.write_date"
-                      t-esc="formatDate(thread.write_date)"
-                    />
+                        </t>
+                        <t t-else="">
+                            <t t-foreach="llmStore.llmThreadList" t-as="thread" t-key="thread.id">
+                                <a href="#" class="list-group-item list-group-item-action border-0 py-3" t-att-class="{'active bg-white border-left border-primary': activeThread and activeThread.id === thread.id}" t-on-click.prevent="() => this.selectThread(thread.id)">
+                                    <div class="d-flex w-100 justify-content-between mb-1">
+                                        <h6 class="mb-0 text-truncate" style="max-width: 180px;">
+                                            <t t-esc="thread.name || 'New Chat'" />
+                                        </h6>
+                                        <small class="text-muted text-nowrap" t-if="thread.last_interest_dt">
+                                            <t t-esc="formatDate(thread.last_interest_dt)" />
+                                        </small>
                                     </div>
-                                </div>
-                                <div class="ms-2 flex-shrink-0">
-                                    <i
-                    t-if="isStreamingThread(thread.id)"
-                    class="fa fa-circle-o-notch fa-spin text-primary"
-                  />
-                                </div>
-                            </div>
-                        </div>
-                    </t>
+                                    <div class="d-flex justify-content-between align-items-center">
+                                         <!-- Provider badge if available -->
+                                         <small class="text-muted text-truncate" style="max-width: 150px;">
+                                            <t t-if="thread.model_id">
+                                                <i class="fa fa-cube mr-1" />
+                                                <t t-esc="thread.model_id[1]" />
+                                            </t>
+                                         </small>
+                                    </div>
+                                </a>
+                            </t>
+                        </t>
+                    </div>
                 </div>
+                
+                <!-- Sidebar Footer -->
+                 <div class="p-3 border-top bg-white small text-muted text-center">
+                    <i class="fa fa-bolt mr-1" /> Powered by Odoo LLM
+                 </div>
             </div>
 
             <!-- Main Chat Area -->
-            <div class="flex-grow-1 d-flex flex-column h-100">
-                <!-- Mobile: Hamburger button to open sidebar + Cog for settings -->
-                <div
-          t-if="isSmall and hasActiveThread"
-          class="d-flex align-items-center p-2 border-bottom flex-shrink-0"
-        >
-                    <button
-            class="btn btn-sm btn-secondary me-2"
-            t-on-click="openMobileSidebar"
-            title="Show conversations"
-          >
-                        <i class="fa fa-bars" />
+            <div class="d-flex flex-column flex-grow-1 h-100 position-relative">
+                <!-- Mobile Header Toggle -->
+                <div t-if="isSmall" class="d-flex align-items-center p-2 border-bottom bg-white">
+                    <button class="btn btn-link text-dark p-0 mr-3" t-on-click="toggleMobileSidebar">
+                        <i class="fa fa-bars fa-lg" />
                     </button>
-                    <h6
-            class="mb-0 text-truncate flex-grow-1 me-2"
-            t-esc="activeThread.name"
-          />
-                    <button
-            class="btn btn-sm btn-secondary"
-            t-on-click="openThreadSettings"
-            title="Thread settings"
-          >
-                        <i class="fa fa-cog" />
-                    </button>
+                    <span class="font-weight-bold text-truncate">
+                        <t t-if="activeThread" t-esc="activeThread.name" />
+                        <t t-else="">Select a conversation</t>
+                    </span>
                 </div>
 
-                <!-- Show thread and composer only if we have an active LLM thread -->
-                <div
-          t-if="hasActiveThread"
-          class="d-flex flex-column flex-grow-1 overflow-hidden"
-        >
-                    <!-- Thread Header with dropdowns (desktop only) -->
-                    <LLMThreadHeader t-if="!isSmall" thread="activeThread" />
+                <t t-if="activeThread">
+                    <!-- LLM Thread Header -->
+                    <LLMThreadHeader thread="activeThread" />
 
-                    <!-- Thread area - reuse mail's Thread component -->
-                    <div
-            t-ref="threadScrollable"
-            class="o-llm-thread-area flex-grow-1 overflow-auto p-3"
-            style="min-height: 0;"
-          >
-                        <Thread
-              thread="activeThread"
-              order="'asc'"
-              scrollRef="threadScrollableRef"
-            />
+                    <!-- Thread View (Scrolling messages) -->
+                    <div class="flex-grow-1 overflow-auto position-relative bg-white" t-ref="threadScrollable">
+                         <t t-if="threadViewLocalId">
+                             <!-- Odoo 15 ThreadView -->
+                             <ThreadView threadViewLocalId="threadViewLocalId" />
+                         </t>
                     </div>
 
-                    <!-- Streaming indicator -->
-                    <div
-            t-if="isStreaming"
-            class="o-llm-streaming-indicator p-2 text-center text-muted flex-shrink-0"
-          >
-                        <i
-              class="fa fa-circle-o-notch fa-spin"
-            /> AI is thinking...
+                    <!-- Composer Area (Sticky Footer) -->
+                    <div class="border-top p-3 bg-light">
+                        <t t-if="composerViewLocalId">
+                            <Composer composerViewLocalId="composerViewLocalId" />
+                        </t>
                     </div>
+                </t>
 
-                    <!-- Composer area - reuse mail's Composer component -->
-                    <div
-            class="o-llm-composer-area border-top p-3 flex-shrink-0"
-          >
-                        <Composer
-              t-if="threadComposer"
-              composer="threadComposer"
-              mode="'compact'"
-              sidebar="false"
-            />
+                <!-- Empty State -->
+                <t t-else="">
+                    <div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted bg-light">
+                         <i class="fa fa-comments fa-4x mb-3 text-secondary" style="opacity: 0.5;" />
+                         <h4>Welcome to AI Chat</h4>
+                         <p>Select a conversation from the sidebar or start a new one.</p>
+                         <button class="btn btn-primary mt-3 px-4" t-on-click="createNewThread">
+                            <i class="fa fa-plus mr-2" /> Start New Chat
+                         </button>
                     </div>
-                </div>
+                </t>
 
-                <!-- Empty state with create button -->
-                <div
-          t-else=""
-          class="d-flex justify-content-center align-items-center h-100 text-muted"
-        >
-                    <div class="text-center">
-                        <i class="fa fa-robot fa-3x mb-3" />
-                        <h5>AI Chat</h5>
-                        <p class="mb-3">No active conversation</p>
-                        <button
-              class="btn btn-primary"
-              t-on-click="createNewThread"
-            >
-                            <i class="fa fa-plus" /> Create New Thread
-                        </button>
-                    </div>
-                </div>
             </div>
         </div>
     </t>

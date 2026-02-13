@@ -1,108 +1,40 @@
 /** @odoo-module **/
 
-import { LLMToolMessage } from "../components/llm_tool_message/llm_tool_message";
-import { Message } from "@mail/core/common/message";
-import { Message as MessageModel } from "@mail/core/common/message_model";
+import { Message } from "@mail/components/message/message";
 import { patch } from "@web/core/utils/patch";
+import { LLMToolMessage } from "../components/llm_tool_message/llm_tool_message";
 
 /**
- * PATCH 1: Message Component Static Properties
- * Adds LLMToolMessage to the available components registry
+ * Patch Message component to add LLM styling and functionality
  */
-patch(Message, {
-  components: { ...Message.components, LLMToolMessage },
-});
-
-/**
- * PATCH 2: Message Component Prototype Methods
- * Adds UI rendering logic and getters for LLM message detection and styling
- * These methods are used by the component template and rendering logic
- */
-patch(Message.prototype, {
-  /**
-   * Check if this message is in an LLM thread
-   */
-  get isLLMMessage() {
-    return this.props.message?.model === "llm.thread";
+patch(Message.prototype, "llm_message_patch", {
+  get isLLMThread() {
+    const message = this.messageView && this.messageView.message;
+    const thread = message && message.originThread;
+    return thread && thread.model === "llm.thread";
   },
 
-  /**
-   * Get LLM role for this message
-   */
-  get llmRole() {
-    return this.props.message?.llm_role;
+  get classNames() {
+    const classNames = this._super ? this._super() : "";
+    if (this.isLLMThread && this.messageView.message.llm_role) {
+      return `${classNames} o-llm-message o-llm-message-${this.messageView.message.llm_role}`;
+    }
+    return classNames;
   },
 
-  /**
-   * Check if message is a tool message
-   */
   get isToolMessage() {
-    return this.isLLMMessage && this.llmRole === "tool";
+    if (!this.isLLMThread) return false;
+    const message = this.messageView.message;
+    // Check if message is a tool message (role tool or has tool usage)
+    return message.llm_role === "tool" || (message.body_json && message.body_json.tool_call_id);
   },
 
-  /**
-   * Check if assistant message has tool calls
-   */
   get hasToolCalls() {
-    return (
-      this.isLLMMessage &&
-      this.llmRole === "assistant" &&
-      this.props.message?.body_json?.tool_calls?.length > 0
-    );
-  },
-
-  /**
-   * Add LLM-specific CSS classes
-   */
-  get className() {
-    let className = super.className || "";
-
-    if (this.isLLMMessage) {
-      className += " o-llm-message";
-
-      if (this.llmRole) {
-        className += ` o-llm-message-${this.llmRole}`;
-      }
-
-      // Add streaming class for assistant messages that are still being generated
-      if (this.llmRole === "assistant" && this.props.message?.isPending) {
-        className += " o-llm-message-streaming";
-      }
-    }
-
-    return className;
-  },
+    if (!this.isLLMThread) return false;
+    const message = this.messageView.message;
+    return message.body_json && message.body_json.tool_calls && message.body_json.tool_calls.length > 0;
+  }
 });
 
-/**
- * PATCH 3: Message Model (Data Layer)
- * Patches the Message data model to handle LLM-specific isEmpty computation
- * This ensures LLM messages with tool calls or body_json are never filtered out
- * NOTE: This is NOT the component - this is the data model that holds message data
- */
-patch(MessageModel.prototype, {
-  /**
-   * Override computeIsEmpty for LLM messages with tool calls or body_json
-   * @returns {Boolean} True if message is empty
-   */
-  computeIsEmpty() {
-    // For LLM messages, apply custom logic
-    if (this.model === "llm.thread") {
-      // Assistant messages with tool calls are never empty
-      if (
-        this.llm_role === "assistant" &&
-        this.body_json?.tool_calls?.length > 0
-      ) {
-        return false;
-      }
-
-      // Tool messages with body_json are never empty
-      if (this.llm_role === "tool" && this.body_json) {
-        return false;
-      }
-    }
-
-    // Use original computation for other messages
-    return super.computeIsEmpty();
-  },
-});
+// Patch components to include LLMToolMessage
+Message.components = Object.assign({}, Message.components, { LLMToolMessage });

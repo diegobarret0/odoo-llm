@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
-import { Component, onMounted, useState } from "@odoo/owl";
+const { Component, hooks } = owl;
+const { onMounted, useState } = hooks;
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { RecordPickerDialog } from "./llm_record_picker_dialog";
 import { _t } from "@web/core/l10n/translation";
@@ -8,21 +9,8 @@ import { useService } from "@web/core/utils/hooks";
 
 /**
  * Component for linking Odoo records to LLM chat threads
- *
- * Features:
- * - Display linked record with model-specific icon
- * - Open linked record in form view
- * - Link new records via search picker
- * - Unlink records with confirmation
- * - Responsive design for desktop/mobile
  */
 export class LLMRelatedRecord extends Component {
-  static template = "llm_thread.LLMRelatedRecord";
-  static components = {};
-  static props = {
-    thread: Object,
-  };
-
   setup() {
     this.state = useState({
       relatedRecordDisplayName: "",
@@ -34,39 +22,25 @@ export class LLMRelatedRecord extends Component {
     this.action = useService("action");
     this.dialog = useService("dialog");
     this.ui = useService("ui");
-    this.llmStore = useState(useService("llm.store"));
+    this.llmStore = useService("llm.store"); // Pass store via service, though thread prop is simpler
 
     // Load display name on mount
     onMounted(() => this.loadRelatedRecordDisplayName());
+
+    // Bind methods
+    this.openRelatedRecord = this.openRelatedRecord.bind(this);
+    this.openRecordPicker = this.openRecordPicker.bind(this);
+    this.unlinkRecord = this.unlinkRecord.bind(this);
   }
 
-  // -------------------------------------------------------------------------
-  // Getters
-  // -------------------------------------------------------------------------
-
-  /**
-   * Check if thread has a linked record
-   * @returns {Boolean}
-   */
   get hasRelatedRecord() {
-    return Boolean(this.props.thread.res_model && this.props.thread.res_id);
+    return Boolean(this.props.thread && this.props.thread.res_model && this.props.thread.res_id);
   }
 
-  /**
-   * Check if on mobile device
-   * @returns {Boolean}
-   */
   get isSmall() {
     return this.ui.isSmall;
   }
 
-  // -------------------------------------------------------------------------
-  // Display Name Loading
-  // -------------------------------------------------------------------------
-
-  /**
-   * Load the display name of the linked record
-   */
   async loadRelatedRecordDisplayName() {
     if (!this.hasRelatedRecord) {
       this.state.relatedRecordDisplayName = "";
@@ -75,10 +49,9 @@ export class LLMRelatedRecord extends Component {
 
     try {
       this.state.isLoading = true;
-      // Use searchRead instead of name_get (removed in Odoo 18.0)
-      const result = await this.orm.searchRead(
+      const result = await this.orm.read(
         this.props.thread.res_model,
-        [["id", "=", this.props.thread.res_id]],
+        [this.props.thread.res_id],
         ["display_name"]
       );
 
@@ -93,16 +66,11 @@ export class LLMRelatedRecord extends Component {
     }
   }
 
-  /**
-   * Get the appropriate icon for the related record based on model
-   * @returns {String} Font Awesome icon class
-   */
   getRecordIcon() {
     if (!this.props.thread.res_model) {
       return "fa-file-o";
     }
 
-    // Common model icons mapping (from 16.0)
     const iconMap = {
       "res.partner": "fa-user",
       "res.users": "fa-user",
@@ -124,17 +92,8 @@ export class LLMRelatedRecord extends Component {
     return iconMap[this.props.thread.res_model] || "fa-file-o";
   }
 
-  // -------------------------------------------------------------------------
-  // Open Record
-  // -------------------------------------------------------------------------
-
-  /**
-   * Open the linked record in form view
-   */
   async openRelatedRecord() {
-    if (!this.hasRelatedRecord) {
-      return;
-    }
+    if (!this.hasRelatedRecord) return;
 
     try {
       await this.action.doAction({
@@ -146,34 +105,19 @@ export class LLMRelatedRecord extends Component {
       });
     } catch (error) {
       console.error("Error opening related record:", error);
-      this.notification.add(_t("Failed to open related record"), {
-        type: "danger",
-      });
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Link Record
-  // -------------------------------------------------------------------------
-
-  /**
-   * Open the record picker dialog to link a new record
-   */
   openRecordPicker() {
     this.dialog.add(RecordPickerDialog, {
+      title: _t("Link Record to Chat"),
       onConfirm: async (model, recordId) => {
         await this.linkRecord(model, recordId);
       },
     });
   }
 
-  /**
-   * Link a record to the current thread
-   * @param {String} model - Record model name
-   * @param {Number} recordId - Record ID
-   */
   async linkRecord(model, recordId) {
-    // Delegate to llm.store service for business logic
     const success = await this.llmStore.linkRecordToThread(
       this.props.thread.id,
       model,
@@ -181,45 +125,47 @@ export class LLMRelatedRecord extends Component {
     );
 
     if (success) {
-      // Reload display name after successful link
+      // Manually update local prop if needed or rely on parent update
+      // Since props are immutable, we can't change local props.thread.
+      // But props.thread refers to an object (from parent). Use careful mutation or rely on re-render.
+      // llmStore logic should have updated backend.
+
+      // We can update the thread object in place if it's the same reference 
+      // passed from parent.
+      if (this.props.thread) {
+        this.props.thread.res_model = model;
+        this.props.thread.res_id = recordId;
+      }
+
       await this.loadRelatedRecordDisplayName();
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Unlink Record
-  // -------------------------------------------------------------------------
+  unlinkRecord() {
+    if (!this.hasRelatedRecord) return;
 
-  /**
-   * Unlink the current related record with confirmation
-   */
-  async unlinkRecord() {
-    if (!this.hasRelatedRecord) {
-      return;
-    }
-
-    const recordName =
-      this.state.relatedRecordDisplayName ||
+    const recordName = this.state.relatedRecordDisplayName ||
       `${this.props.thread.res_model} #${this.props.thread.res_id}`;
 
     this.dialog.add(ConfirmationDialog, {
       title: _t("Unlink Record"),
-      body: _t(
-        "Are you sure you want to unlink %s from this chat? " +
-          "This won't delete the record, only remove the link.",
-        recordName
-      ),
+      body: _t("Are you sure you want to unlink %s from this chat?", recordName),
       confirm: async () => {
-        // Delegate to llm.store service for business logic
-        const success = await this.llmStore.unlinkRecordFromThread(
-          this.props.thread.id
-        );
-
+        const success = await this.llmStore.unlinkRecordFromThread(this.props.thread.id);
         if (success) {
-          // Clear display name after successful unlink
+          if (this.props.thread) {
+            this.props.thread.res_model = false;
+            this.props.thread.res_id = false;
+          }
           this.state.relatedRecordDisplayName = "";
         }
       },
+      cancel: () => { },
     });
   }
 }
+
+LLMRelatedRecord.template = "llm_thread.LLMRelatedRecord";
+LLMRelatedRecord.props = {
+  thread: { type: Object, optional: true },
+};
