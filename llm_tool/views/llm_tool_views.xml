@@ -5,7 +5,7 @@
         <field name="name">llm.tool.tree</field>
         <field name="model">llm.tool</field>
         <field name="arch" type="xml">
-            <list>
+            <tree>
                 <field name="name" />
                 <field name="implementation" />
                 <field name="title" optional="show" />
@@ -14,7 +14,7 @@
                 <field name="requires_user_consent" />
                 <field name="read_only_hint" optional="hide" />
                 <field name="destructive_hint" optional="hide" />
-            </list>
+            </tree>
         </field>
     </record>
 
@@ -40,12 +40,11 @@
                             <field name="requires_user_consent" />
                             <field
                 name="auto_update"
-                invisible="implementation != 'function'"
+                attrs="{'invisible': [('implementation', '!=', 'function')]}"
               />
                             <field
                 name="server_action_id"
-                invisible="implementation != 'server_action'"
-                required="implementation == 'server_action'"
+                attrs="{'invisible': [('implementation', '!=', 'server_action')], 'required': [('implementation', '==', 'server_action')]}"
                 options="{'no_create': True}"
                 domain="[('state', '!=', False)]"
               />
@@ -59,11 +58,11 @@
                             <field name="read_only_hint" />
                             <field
                 name="idempotent_hint"
-                invisible="read_only_hint"
+                attrs="{'invisible': [('read_only_hint', '=', True)]}"
               />
                             <field
                 name="destructive_hint"
-                invisible="read_only_hint"
+                attrs="{'invisible': [('read_only_hint', '=', True)]}"
               />
                             <field name="open_world_hint" />
                         </group>
@@ -101,7 +100,7 @@
                         </page>
                         <page
               string="Technical Info"
-              invisible="implementation != 'function'"
+              attrs="{'invisible': [('implementation', '!=', 'function')]}"
             >
                             <group>
                                 <field name="decorator_model" readonly="1" />

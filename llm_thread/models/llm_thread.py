@@ -214,23 +214,24 @@ class LLMThread(models.Model):
     # ============================================================================
 
     @api.returns("mail.message", lambda value: value.id)
-    def message_post(
-        self,
-        *,
-        llm_role=None,
-        message_type="comment",
-        body_json=None,
-        is_error=False,
-        **kwargs,
-    ):
+    def message_post(self, body="", **kwargs):
         """Override to handle LLM-specific message types and metadata.
 
         Args:
+            body (str): Message body
             llm_role (str): The LLM role ('user', 'assistant', 'tool', 'system')
                            If provided, will automatically set the appropriate subtype
             body_json (dict): JSON body for tool calls - will be set after message creation
             is_error (bool): If True, marks message as error (excluded from LLM context)
         """
+        llm_role = kwargs.pop("llm_role", None)
+        message_type = kwargs.get("message_type", "comment")
+        body_json = kwargs.pop("body_json", None)
+        is_error = kwargs.pop("is_error", False)
+        
+        # Ensure body is in kwargs if needed for super, but we pass it explicitly
+        if body:
+            kwargs['body'] = body
 
         # Convert LLM role to subtype_xmlid if provided
         if llm_role:
